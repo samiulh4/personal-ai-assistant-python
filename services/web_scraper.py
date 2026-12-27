@@ -1,12 +1,14 @@
-"""Scrape Prothom Alo (https://www.prothomalo.com/) with httpx + BeautifulSoup."""
+"""Fetch and save the HTML source of a web page."""
 
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 from bs4 import BeautifulSoup
 
+HTML_DIR = Path(__file__).resolve().parent.parent / "data" / "html"
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 BASE_URL = "https://www.prothomalo.com/"
 HEADERS = {
@@ -111,7 +113,45 @@ class ProthomAloScraper:
         return parts[0] if len(parts) > 1 else ""
 
 
+class HtmlPageFetcher:
+    """Download a page's HTML and save it under ``data/html``."""
+
+    def __init__(self, output_dir=HTML_DIR, timeout=20):
+        self.output_dir = Path(output_dir)
+        self.timeout = timeout
+
+    def fetch_and_save(self, url):
+        """Fetch ``url``, save its HTML, and return the saved file path."""
+        parsed_url = urlsplit(url)
+        if parsed_url.scheme not in ("http", "https") or not parsed_url.netloc:
+            raise ValueError("URL must be an absolute http or https URL")
+
+        headers = {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "Accept": (
+                "text/html,application/xhtml+xml,application/xml;"
+                "q=0.9,image/avif,image/webp,*/*;q=0.8"
+            ),
+            "Accept-Language": "en-US,en;q=0.9",
+        }
+        response = httpx.get(
+            url, headers=headers, timeout=self.timeout, follow_redirects=True
+        )
+        response.raise_for_status()
+
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        filename = datetime.now(timezone.utc).strftime("page_%Y%m%d_%H%M%S_%f.html")
+        path = self.output_dir / filename
+        path.write_text(response.text, encoding="utf-8")
+        return path
+
+
 if __name__ == "__main__":
-    with ProthomAloScraper() as scraper:
-        path = scraper.save(limit=10, with_articles=True)
-    print(f"Saved to {path}")
+    # url = input("Enter page URL: ").strip()
+    url = "https://www.prothomalo.com/"
+    path = HtmlPageFetcher().fetch_and_save(url)
+    print(f"Saved HTML to {path}")
